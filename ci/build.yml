@@ -45,6 +45,8 @@ jobs:
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/todoconvierte-release.p12"
           ls -lh "$RUNNER_TEMP/todoconvierte-release.p12"
+          sha256sum "$RUNNER_TEMP/todoconvierte-release.p12"
+          echo "base64 chars: ${#KEYSTORE_BASE64}"
 
       - name: Compilar APK release firmado
         env:
@@ -52,6 +54,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          echo "keystore password chars: ${#KEYSTORE_PASSWORD}, key password chars: ${#KEY_PASSWORD}, alias: $KEY_ALIAS"
           export KEYSTORE_PATH="$RUNNER_TEMP/todoconvierte-release.p12"
           gradle assembleRelease --stacktrace
 
