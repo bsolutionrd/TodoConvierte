@@ -22,6 +22,7 @@ import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.provider.Settings
 import android.provider.OpenableColumns
 import android.text.TextUtils
 import android.view.Gravity
@@ -56,7 +57,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------
-// TodoConvierte 1.0.1 — convertidor de archivos 100% offline.
+// TodoConvierte 1.1.0 — conversiones 100% offline; la red solo se usa
+// para buscar y descargar actualizaciones desde GitHub Releases.
 // Diseño aprobado (vista previa 2): blanco limpio, azul índigo, convertidor
 // primero, plano, radio 8dp, sin degradados ni brillo.
 // ---------------------------------------------------------------------------
@@ -93,6 +95,8 @@ class MainActivity : Activity() {
 
     private val reqPick = 1001
     private val reqFolder = 1002
+    private val reqNotif = 1003
+    private var pendingInstall: File? = null
     private var pendingTool: Tool? = null
     private var pendingGenericConvert = false
 
@@ -125,6 +129,31 @@ class MainActivity : Activity() {
         PDFBoxResourceLoader.init(applicationContext)
         buildShell()
         showInicio()
+        UpdateManager.scheduleDailyCheck(this)
+        if (intent?.getBooleanExtra(UpdateManager.EXTRA_OPEN_UPDATE, false) == true) {
+            checkForUpdate(manual = true)
+        } else if (UpdateManager.autoEnabled(this)) {
+            checkForUpdate(manual = false)
+        }
+        maybeAskNotificationPermission()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(UpdateManager.EXTRA_OPEN_UPDATE, false)) {
+            checkForUpdate(manual = true)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Si volvió de conceder el permiso de instalar, seguimos con la instalación.
+        val apk = pendingInstall
+        if (apk != null && apk.exists() && packageManager.canRequestPackageInstalls()) {
+            pendingInstall = null
+            installApk(apk)
+        }
     }
 
     // ----------------------------- utilidades UI -----------------------------
@@ -305,7 +334,7 @@ class MainActivity : Activity() {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         col.addView(text("TodoConvierte", 22f, ink, true))
-        col.addView(text("100% offline · tus archivos no salen del teléfono", 13f, muted))
+        col.addView(text("Conversiones 100% offline · tus archivos no salen del teléfono", 13f, muted))
         row.addView(col)
         parent.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 20))
     }
@@ -705,18 +734,192 @@ class MainActivity : Activity() {
                 showAjustes()
             }.show()
         }
+        settingRow("Buscar actualizaciones", "Versión actual ${UpdateManager.currentVersion(this)} · toca para comprobar") {
+            checkForUpdate(manual = true)
+        }
+        settingRow(
+            "Avisos de actualización",
+            if (UpdateManager.autoEnabled(this)) "Activados · te aviso con una notificación"
+            else "Desactivados · solo al buscar a mano"
+        ) {
+            val opts = arrayOf("Activar avisos", "Desactivar avisos")
+            AlertDialog.Builder(this).setTitle("Avisos de actualización").setItems(opts) { _, w ->
+                prefs.edit().putBoolean("autoUpdate", w == 0).apply()
+                if (w == 0) requestNotificationPermissionWithExplanation()
+                showAjustes()
+            }.show()
+        }
         settingRow("Idioma", "Español") {
             toast("Por ahora solo español. Más idiomas en próximas versiones.")
         }
-        settingRow("Acerca de", "TodoConvierte 1.0.1 · 100% offline, sin registro ni anuncios") {
+        settingRow("Acerca de", "TodoConvierte 1.1.0 · conversiones offline, sin registro ni anuncios") {
             AlertDialog.Builder(this)
-                .setTitle("TodoConvierte 1.0.1")
-                .setMessage("Convertidor de archivos 100% offline.\n\nTus archivos nunca salen del teléfono: la app no tiene permiso de internet.\n\n© 2026 Perez Systems")
+                .setTitle("TodoConvierte 1.1.0")
+                .setMessage("Convertidor de archivos con conversiones 100% offline.\n\nTus archivos nunca salen del teléfono. La conexión solo se usa para buscar y descargar actualizaciones desde GitHub, si dejas los avisos activados.\n\n© 2026 Perez Systems")
                 .setPositiveButton("Cerrar", null)
                 .show()
         }
         setScreen(scroll(col))
         refreshBottomBar()
+    }
+
+
+    // ------------------------------ Actualización ----------------------------
+
+    private fun maybeAskNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (prefs.getBoolean("askedNotif", false)) return
+        if (!UpdateManager.autoEnabled(this)) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        prefs.edit().putBoolean("askedNotif", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Avisos de actualización")
+            .setMessage("¿Quieres que te avise con una notificación cuando haya una versión nueva de TodoConvierte? Podrás ver las novedades y actualizar dentro de la app. Puedes cambiarlo en Ajustes.")
+            .setPositiveButton("Sí, avísame") { _, _ ->
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), reqNotif)
+            }
+            .setNegativeButton("Ahora no", null)
+            .show()
+    }
+
+    private fun requestNotificationPermissionWithExplanation() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        AlertDialog.Builder(this)
+            .setTitle("Permiso de notificaciones")
+            .setMessage("Para avisarte cuando haya una versión nueva, Android pide tu permiso de notificaciones. Si lo niegas, igual verás el aviso dentro de la app.")
+            .setPositiveButton("Continuar") { _, _ ->
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), reqNotif)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun checkForUpdate(manual: Boolean) {
+        Thread {
+            try {
+                val info = UpdateManager.fetchUpdate(this)
+                runOnUiThread {
+                    when {
+                        info != null -> {
+                            UpdateManager.notify(this, info)
+                            val dismissed = prefs.getString("dismissedVersion", null)
+                            if (manual || dismissed != info.version) showUpdateDialog(info)
+                        }
+                        manual -> toast("Ya tienes la última versión (${UpdateManager.currentVersion(this)})")
+                    }
+                }
+            } catch (e: Exception) {
+                if (manual) runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("No se pudo comprobar")
+                        .setMessage("Revisa tu conexión e inténtalo otra vez.\n\n${e.message ?: ""}")
+                        .setPositiveButton("Reintentar") { _, _ -> checkForUpdate(manual = true) }
+                        .setNegativeButton("Cerrar", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    private fun showUpdateDialog(info: UpdateInfo) {
+        if (isFinishing || isDestroyed) return
+        val scroll = ScrollView(this)
+        val body = text(info.notes, 15f, ink)
+        body.setPadding(dp(20), dp(8), dp(20), dp(8))
+        scroll.addView(body)
+        AlertDialog.Builder(this)
+            .setTitle("Actualización disponible: versión ${info.version}")
+            .setView(scroll)
+            .setPositiveButton("Actualizar ahora") { _, _ -> downloadAndInstall(info) }
+            .setNegativeButton("Después") { _, _ ->
+                prefs.edit().putString("dismissedVersion", info.version).apply()
+            }
+            .show()
+    }
+
+    private fun downloadAndInstall(info: UpdateInfo) {
+        val layout = LinearLayout(this)
+        layout.orientation = LinearLayout.VERTICAL
+        layout.setPadding(dp(20), dp(16), dp(20), dp(8))
+        val label = text("Descargando TodoConvierte ${info.version}… 0%", 15f, ink)
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        bar.max = 100
+        layout.addView(label)
+        layout.addView(bar, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(10), top = 12))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Actualizando")
+            .setView(layout)
+            .setCancelable(false)
+            .create()
+        dialog.show()
+        Thread {
+            try {
+                val apk = UpdateManager.downloadApk(this, info) { pct ->
+                    runOnUiThread {
+                        bar.progress = pct
+                        label.text = "Descargando TodoConvierte ${info.version}… $pct%"
+                    }
+                }
+                runOnUiThread {
+                    dialog.dismiss()
+                    installApk(apk)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    dialog.dismiss()
+                    AlertDialog.Builder(this)
+                        .setTitle("No se pudo descargar")
+                        .setMessage("Revisa tu conexión e inténtalo otra vez.\n\n${e.message ?: ""}")
+                        .setPositiveButton("Reintentar") { _, _ -> downloadAndInstall(info) }
+                        .setNegativeButton("Cerrar", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    private fun installApk(apk: File) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            pendingInstall = apk
+            AlertDialog.Builder(this)
+                .setTitle("Permiso para instalar")
+                .setMessage("Android pide que autorices a TodoConvierte a instalar la actualización. Toca «Ir a ajustes», activa «Permitir desde esta fuente» y vuelve: la instalación seguirá sola.")
+                .setPositiveButton("Ir a ajustes") { _, _ ->
+                    try {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                    } catch (e: Exception) {
+                        toast("Abre Ajustes > Apps > TodoConvierte > Instalar apps desconocidas")
+                    }
+                }
+                .setNegativeButton("Cancelar") { _, _ -> pendingInstall = null }
+                .show()
+            return
+        }
+        try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                this, "$packageName.fileprovider", apk
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            AlertDialog.Builder(this)
+                .setTitle("No se pudo instalar")
+                .setMessage(e.message ?: "Error desconocido al abrir el instalador.")
+                .setPositiveButton("Reintentar") { _, _ -> installApk(apk) }
+                .setNegativeButton("Cerrar", null)
+                .show()
+        }
     }
 
     // --------------------------------- Selector ------------------------------
