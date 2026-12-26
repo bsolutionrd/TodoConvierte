@@ -1,0 +1,76 @@
+name: Build IPA
+
+# Compila TodoConvierte para iPhone SIN FIRMA (CODE_SIGNING_ALLOWED=NO).
+# El .ipa resultante se instala firmándolo con tu cuenta Apple:
+# AltStore, Sideloadly o Xcode con tu Apple ID. No es un IPA de App Store.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - "ci/ios.yml"
+      - "assets/logo.png.b64"
+    tags: ["ios-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar XcodeGen
+        run: brew install xcodegen
+
+      - name: Decodificar icono y logo (base64 -> PNG)
+        run: |
+          base64 -d assets/logo.png.b64 > /tmp/logo.png
+          mkdir -p ios/TodoConvierte/Assets.xcassets/AppIcon.appiconset
+          mkdir -p ios/TodoConvierte/Assets.xcassets/Logo.imageset
+          sips -z 1024 1024 /tmp/logo.png --out ios/TodoConvierte/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          cp /tmp/logo.png ios/TodoConvierte/Assets.xcassets/Logo.imageset/logo.png
+
+      - name: Generar proyecto Xcode
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Compilar para iPhone (sin firma)
+        run: |
+          xcodebuild \
+            -project ios/TodoConvierte.xcodeproj \
+            -scheme TodoConvierte \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Empaquetar .ipa
+        run: |
+          APP=$(find build/Build/Products -name "TodoConvierte.app" -maxdepth 3 | head -1)
+          echo "App: $APP"
+          mkdir -p dist Payload
+          cp -R "$APP" Payload/
+          zip -r dist/TodoConvierte-1.2.0.ipa Payload
+          ls -lh dist/
+
+      - name: Subir artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TodoConvierte-1.2.0-ipa
+          path: dist/TodoConvierte-1.2.0.ipa
+
+      - name: Publicar Release (solo tags ios-v*)
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/TodoConvierte-1.2.0.ipa
+          body: |
+            TodoConvierte 1.2.0 para iPhone (IPA sin firmar).
+            Instálalo firmándolo con tu cuenta Apple (AltStore o Sideloadly).
+            Convertidor de archivos con conversiones 100% offline.
