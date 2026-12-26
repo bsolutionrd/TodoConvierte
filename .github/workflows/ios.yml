@@ -28,7 +28,7 @@ jobs:
 
       - name: Decodificar icono y logo (base64 -> PNG)
         run: |
-          base64 -d assets/logo.png.b64 > /tmp/logo.png
+          base64 -D -i assets/logo.png.b64 -o /tmp/logo.png
           mkdir -p ios/TodoConvierte/Assets.xcassets/AppIcon.appiconset
           mkdir -p ios/TodoConvierte/Assets.xcassets/Logo.imageset
           sips -z 1024 1024 /tmp/logo.png --out ios/TodoConvierte/Assets.xcassets/AppIcon.appiconset/icon-1024.png
