@@ -45,20 +45,20 @@ jobs:
       - name: Preparar APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/TodoConvierte-1.0.0-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/TodoConvierte-1.0.1-debug.apk
           ls -lh dist/
 
       - name: Subir artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TodoConvierte-1.0.0-debug
-          path: dist/TodoConvierte-1.0.0-debug.apk
+          name: TodoConvierte-1.0.1-debug
+          path: dist/TodoConvierte-1.0.1-debug.apk
 
       - name: Publicar Release (solo tags v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/TodoConvierte-1.0.0-debug.apk
+          files: dist/TodoConvierte-1.0.1-debug.apk
           body: |
-            TodoConvierte 1.0.0 (APK debug de prueba, arm64).
+            TodoConvierte 1.0.1 (APK debug de prueba, arm64).
             Convertidor de archivos 100% offline.
