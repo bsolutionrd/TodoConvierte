@@ -46,8 +46,6 @@ dependencies {
     // El FFmpegKit original fue retirado de Maven Central en 2025; este es el
     // fork mantenido con la misma API (com.arthenica.ffmpegkit).
     implementation("dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.7")
-    // Actualización dentro de la app: FileProvider + notificaciones (core)
-    // y comprobación diaria en segundo plano (WorkManager).
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.work:work-runtime:2.9.1")
+    // Actualización dentro de la app sin librerías extra: Notification.Builder,
+    // JobScheduler y un ContentProvider propio (ApkProvider).
 }

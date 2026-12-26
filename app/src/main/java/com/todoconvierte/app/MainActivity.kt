@@ -904,9 +904,7 @@ class MainActivity : Activity() {
             return
         }
         try {
-            val uri = androidx.core.content.FileProvider.getUriForFile(
-                this, "$packageName.fileprovider", apk
-            )
+            val uri = Uri.parse("content://$packageName.fileprovider/${apk.name}")
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -7,15 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
-import androidx.work.Constraints
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.Worker
-import androidx.work.WorkerParameters
+import android.app.Notification
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -141,17 +138,16 @@ object UpdateManager {
             context, NOTIF_ID, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("TodoConvierte ${info.version} disponible")
             .setContentText("Toca para ver las novedades y actualizar dentro de la app.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(info.notes))
+            .setStyle(Notification.BigTextStyle().bigText(info.notes))
             .setContentIntent(pending)
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(NOTIF_ID, notification)
+            nm.notify(NOTIF_ID, notification)
             p.edit().putString("notifiedVersion", info.version).apply()
         } catch (e: SecurityException) {
             // Permiso revocado entre la comprobación y el envío: se ignora.
@@ -205,28 +201,43 @@ object UpdateManager {
         return dest
     }
 
+    private const val JOB_ID = 1101
+
     /** Programa la comprobación diaria en segundo plano (solo con red). */
     fun scheduleDailyCheck(context: Context) {
-        val request = PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS)
-            .setConstraints(
-                Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        try {
+            val scheduler =
+                context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+            val job = JobInfo.Builder(
+                JOB_ID, ComponentName(context, UpdateJobService::class.java)
             )
-            .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            "buscar-actualizaciones", ExistingPeriodicWorkPolicy.KEEP, request
-        )
+                .setPeriodic(TimeUnit.DAYS.toMillis(1))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPersisted(true)
+                .build()
+            scheduler.schedule(job)
+        } catch (e: Exception) {
+            // Si el sistema no lo programa, queda la comprobación al abrir.
+        }
     }
 }
 
-class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
-    override fun doWork(): Result {
-        return try {
-            if (UpdateManager.autoEnabled(applicationContext)) {
-                UpdateManager.checkAndNotify(applicationContext)
+/** Trabajo diario en segundo plano: busca actualización y notifica si hay. */
+class UpdateJobService : JobService() {
+    override fun onStartJob(params: JobParameters?): Boolean {
+        Thread {
+            try {
+                if (UpdateManager.autoEnabled(applicationContext)) {
+                    UpdateManager.checkAndNotify(applicationContext)
+                }
+            } catch (e: Exception) {
+                // Sin red o GitHub caído: se reintenta en la próxima ventana.
+            } finally {
+                jobFinished(params, false)
             }
-            Result.success()
-        } catch (e: Exception) {
-            Result.retry()
-        }
+        }.start()
+        return true
     }
+
+    override fun onStopJob(params: JobParameters?): Boolean = true
 }
