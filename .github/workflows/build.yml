@@ -40,13 +40,10 @@ jobs:
           file app/src/main/res/drawable-nodpi/logo.png
 
       - name: Decodificar llave de firma release
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/todoconvierte-release.p12"
+          base64 -d ci/keystore.p12.b64 > "$RUNNER_TEMP/todoconvierte-release.p12"
           ls -lh "$RUNNER_TEMP/todoconvierte-release.p12"
           sha256sum "$RUNNER_TEMP/todoconvierte-release.p12"
-          echo "base64 chars: ${#KEYSTORE_BASE64}"
 
       - name: Compilar APK release firmado
         env:
