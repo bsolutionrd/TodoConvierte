@@ -38,3 +38,9 @@ El APK se compila con GitHub Actions (`.github/workflows/build.yml`) en cada pus
 - PdfBox-Android (Apache-2.0)
 - ML Kit (Google): OCR, segmentación de sujeto y escáner de documentos
 - FFmpegKit mantenido / FFmpeg (LGPL)
+
+## iPhone (iOS)
+
+Versión SwiftUI en `ios/` (iOS 17+, bundle `com.todoconvierte.app`), clon de la Android con frameworks nativos: ImageIO, PDFKit, AVFoundation, Vision (quitar fondo y OCR) y VisionKit (escáner). Diferencias honestas: el audio sale en M4A (MP3 no es nativo en iOS) y no hay actualización interna como en Android.
+
+El `.ipa` se compila en GitHub Actions con `ci/ios.yml` (copiar a `.github/workflows/ios.yml`): genera el proyecto con XcodeGen, compila sin firma y empaqueta `TodoConvierte-1.2.0.ipa`. Es un IPA **sin firmar**: se instala firmándolo con tu cuenta Apple (AltStore o Sideloadly). En tags `ios-v*` se publica en Releases.
