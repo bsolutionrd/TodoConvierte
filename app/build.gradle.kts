@@ -12,17 +12,36 @@ android {
         // minSdk 28: decodificación HEIC/HEIF nativa (Android 9+) y MediaCodec moderno.
         minSdk = 28
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1.0"
+        versionCode = 4
+        versionName = "1.1.1"
         ndk {
             // APK de prueba para arm64 (S25+ y la gran mayoría de teléfonos actuales).
             abiFilters += "arm64-v8a"
         }
     }
 
+    // Firma release desde variables de entorno (GitHub Secrets en CI).
+    // Sin las variables, la configuración no rompe: assembleDebug sigue
+    // funcionando y release queda sin firmar.
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            // Sin minify por ahora: no arriesgar FFmpeg/PdfBox con R8.
             isMinifyEnabled = false
+            if (!System.getenv("KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {

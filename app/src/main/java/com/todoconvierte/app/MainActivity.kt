@@ -57,7 +57,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------
-// TodoConvierte 1.1.0 — conversiones 100% offline; la red solo se usa
+// TodoConvierte 1.1.1 — conversiones 100% offline; la red solo se usa
 // para buscar y descargar actualizaciones desde GitHub Releases.
 // Diseño aprobado (vista previa 2): blanco limpio, azul índigo, convertidor
 // primero, plano, radio 8dp, sin degradados ni brillo.
@@ -752,9 +752,9 @@ class MainActivity : Activity() {
         settingRow("Idioma", "Español") {
             toast("Por ahora solo español. Más idiomas en próximas versiones.")
         }
-        settingRow("Acerca de", "TodoConvierte 1.1.0 · conversiones offline, sin registro ni anuncios") {
+        settingRow("Acerca de", "TodoConvierte 1.1.1 · conversiones offline, sin registro ni anuncios") {
             AlertDialog.Builder(this)
-                .setTitle("TodoConvierte 1.1.0")
+                .setTitle("TodoConvierte 1.1.1")
                 .setMessage("Convertidor de archivos con conversiones 100% offline.\n\nTus archivos nunca salen del teléfono. La conexión solo se usa para buscar y descargar actualizaciones desde GitHub, si dejas los avisos activados.\n\n© 2026 Perez Systems")
                 .setPositiveButton("Cerrar", null)
                 .show()
