@@ -12,8 +12,8 @@ android {
         // minSdk 28: decodificación HEIC/HEIF nativa (Android 9+) y MediaCodec moderno.
         minSdk = 28
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.1.1"
+        versionCode = 5
+        versionName = "1.2.0"
         ndk {
             // APK de prueba para arm64 (S25+ y la gran mayoría de teléfonos actuales).
             abiFilters += "arm64-v8a"
@@ -65,6 +65,12 @@ dependencies {
     // El FFmpegKit original fue retirado de Maven Central en 2025; este es el
     // fork mantenido con la misma API (com.arthenica.ffmpegkit).
     implementation("dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.7")
+    // ML Kit: OCR con modelo incluido en el APK (offline desde el inicio).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // ML Kit vía Play Services: quitar fondo y escáner de documentos.
+    // El modelo/UI se descarga la primera vez; después funciona offline.
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     // Actualización dentro de la app sin librerías extra: Notification.Builder,
     // JobScheduler y un ContentProvider propio (ApkProvider).
 }

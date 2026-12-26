@@ -9,7 +9,10 @@ import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.pdf.PdfDocument
@@ -26,10 +29,13 @@ import android.provider.Settings
 import android.provider.OpenableColumns
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -43,6 +49,16 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
 import com.tom_roush.pdfbox.multipdf.Splitter
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -57,7 +73,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------
-// TodoConvierte 1.1.1 — conversiones 100% offline; la red solo se usa
+// TodoConvierte 1.2.0 — conversiones 100% offline; la red solo se usa
 // para buscar y descargar actualizaciones desde GitHub Releases.
 // Diseño aprobado (vista previa 2): blanco limpio, azul índigo, convertidor
 // primero, plano, radio 8dp, sin degradados ni brillo.
@@ -96,6 +112,16 @@ class MainActivity : Activity() {
     private val reqPick = 1001
     private val reqFolder = 1002
     private val reqNotif = 1003
+    private val reqScan = 1004
+    private val reqCamera = 1005
+    private var rotateDeg = 0
+    private var signPageMode = "Última"
+    private var signPageNum = ""
+    private val signStrokes = mutableListOf<MutableList<Pair<Float, Float>>>()
+    private var trimStart = ""
+    private var trimEnd = ""
+    private var lastOcrText = ""
+    private var pendingCameraUri: Uri? = null
     private var pendingInstall: File? = null
     private var pendingTool: Tool? = null
     private var pendingGenericConvert = false
@@ -120,7 +146,16 @@ class MainActivity : Activity() {
         Tool("videozip", "Comprimir video", "Reduce el peso del video", "Comprimir", "🎬", "video/*", options = listOf("Baja", "Media", "Alta")),
         Tool("audiomp3", "Audio a MP3", "Convierte cualquier audio a MP3", "Audio", "🎵", "audio/*", options = listOf("128 kbps", "192 kbps", "320 kbps")),
         Tool("videomp3", "Video a MP3", "Extrae el audio del video", "Video", "🎧", "video/*", options = listOf("128 kbps", "192 kbps", "320 kbps")),
-        Tool("videogif", "Video a GIF", "Crea un GIF animado del video", "Video", "🎞", "video/*", options = listOf("480 px", "720 px"))
+        Tool("videogif", "Video a GIF", "Crea un GIF animado del video", "Video", "🎞", "video/*", options = listOf("480 px", "720 px")),
+        Tool("batch", "Convertir por lotes", "Varias imágenes al mismo formato", "Imágenes", "🗂", "image/*", multiple = true, options = listOf("JPG", "PNG", "WEBP")),
+        Tool("crop", "Recortar y girar foto", "Giro y proporción con vista previa", "Imágenes", "✂", "image/*", options = listOf("Libre", "1:1", "4:3", "16:9")),
+        Tool("bgremove", "Quitar fondo de foto", "PNG con transparencia, en el teléfono", "Imágenes", "🪄", "image/*"),
+        Tool("ocr", "Foto a texto (OCR)", "Lee el texto de una foto sin internet", "Imágenes", "🔤", "image/*"),
+        Tool("scan", "Escanear documento a PDF", "Con la cámara, listo para compartir", "PDF", "📷", "*/*"),
+        Tool("signpdf", "Firmar PDF", "Dibuja tu firma y estampala en el PDF", "PDF", "✍", "application/pdf", options = listOf("Abajo derecha", "Abajo izquierda", "Abajo centro")),
+        Tool("photosgif", "GIF desde fotos", "Varias fotos en un GIF animado", "Video", "🎞", "image/*", multiple = true, options = listOf("0,5 s", "1 s", "2 s")),
+        Tool("trim", "Recortar audio/video", "Quédate solo con el pedazo que quieres", "Video", "⏱", "*/*"),
+        Tool("whatsapp", "Comprimir para WhatsApp", "Foto o video listo para enviar", "Comprimir", "💬", "*/*")
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -128,7 +163,7 @@ class MainActivity : Activity() {
         prefs = getSharedPreferences("todoconvierte", Context.MODE_PRIVATE)
         PDFBoxResourceLoader.init(applicationContext)
         buildShell()
-        showInicio()
+        if (!handleShareIntent(intent)) showInicio()
         UpdateManager.scheduleDailyCheck(this)
         if (intent?.getBooleanExtra(UpdateManager.EXTRA_OPEN_UPDATE, false) == true) {
             checkForUpdate(manual = true)
@@ -141,6 +176,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (handleShareIntent(intent)) return
         if (intent.getBooleanExtra(UpdateManager.EXTRA_OPEN_UPDATE, false)) {
             checkForUpdate(manual = true)
         }
@@ -471,6 +507,13 @@ class MainActivity : Activity() {
     private fun openTool(tool: Tool) {
         currentTool = tool
         picked = emptyList()
+        rotateDeg = 0
+        signPageMode = "Última"
+        signPageNum = ""
+        signStrokes.clear()
+        trimStart = ""
+        trimEnd = ""
+        lastOcrText = ""
         selectedOption = when {
             tool.options.isEmpty() -> ""
             tool.id in listOf("photozip", "videozip", "pdfzip") ->
@@ -508,6 +551,18 @@ class MainActivity : Activity() {
             detail.gravity = Gravity.CENTER
             ok.addView(check); ok.addView(listo); ok.addView(detail)
             col.addView(ok, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 18))
+            if (tool.id == "ocr" && lastOcrText.isNotBlank()) {
+                val ocrView = text(lastOcrText, 15f, ink)
+                ocrView.setPadding(dp(16), dp(14), dp(16), dp(14))
+                ocrView.background = rounded(surface, border)
+                ocrView.setTextIsSelectable(true)
+                col.addView(ocrView, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 12))
+                col.addView(ghostButton("Copiar texto") {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Texto OCR", lastOcrText))
+                    toast("Texto copiado")
+                }, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(50), bottom = 10))
+            }
             col.addView(primaryButton("Compartir") { share(result) },
                 lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(54), bottom = 10))
             col.addView(ghostButton("Convertir otro") { picked = emptyList(); showTool(tool) },
@@ -531,7 +586,8 @@ class MainActivity : Activity() {
         drop.setPadding(dp(20), dp(30), dp(20), dp(30))
         drop.background = rounded(surface, sky, 8, dashed = true)
         val dt = text(
-            if (picked.isEmpty()) (if (tool.multiple) "Toca para elegir archivos" else "Toca para elegir un archivo")
+            if (tool.id == "scan") "Toca para escanear con la cámara"
+            else if (picked.isEmpty()) (if (tool.multiple) "Toca para elegir archivos" else "Toca para elegir un archivo")
             else picked.joinToString(", ") { it.name },
             16f, ink, true
         )
@@ -540,7 +596,7 @@ class MainActivity : Activity() {
         ds.gravity = Gravity.CENTER
         drop.addView(dt); drop.addView(ds)
         drop.isClickable = true
-        drop.setOnClickListener { if (!converting) pickForTool(tool) }
+        drop.setOnClickListener { if (!converting) { if (tool.id == "scan") launchScanner() else pickForTool(tool) } }
         col.addView(drop, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 18))
 
         if (tool.options.isNotEmpty()) {
@@ -549,6 +605,10 @@ class MainActivity : Activity() {
                     "img", "pdfimg" -> "Formato destino"
                     "audiomp3", "videomp3" -> "Calidad de audio"
                     "videogif" -> "Ancho del GIF"
+                    "batch" -> "Convertir todas a"
+                    "crop" -> "Proporción del recorte"
+                    "signpdf" -> "Posición de la firma"
+                    "photosgif" -> "Tiempo por foto"
                     else -> "Nivel de compresión"
                 }, 15f, ink, true),
                 lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 10))
@@ -560,9 +620,13 @@ class MainActivity : Activity() {
                     showTool(tool)
                 }, lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, right = 10))
             }
-            col.addView(chips, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 22))
+            val chipsScroll = HorizontalScrollView(this)
+            chipsScroll.isHorizontalScrollBarEnabled = false
+            chipsScroll.addView(chips)
+            col.addView(chipsScroll, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 22))
         }
 
+        addToolExtras(col, tool)
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
         progress.max = 100
         progress.visibility = if (converting) View.VISIBLE else View.GONE
@@ -572,9 +636,19 @@ class MainActivity : Activity() {
         status.tag = "status"
         col.addView(status, lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 12))
 
-        val btn = primaryButton(if (converting) "Convirtiendo…" else "Convertir") {
+        val btnLabel = when {
+            converting -> "Convirtiendo…"
+            tool.id == "scan" -> "Escanear documento"
+            tool.id == "signpdf" -> "Firmar y guardar"
+            tool.id == "ocr" -> "Leer texto"
+            tool.id == "trim" -> "Recortar"
+            else -> "Convertir"
+        }
+        val btn = primaryButton(btnLabel) {
             if (converting) return@primaryButton
+            if (tool.id == "scan") { launchScanner(); return@primaryButton }
             if (picked.isEmpty()) { pickForTool(tool); return@primaryButton }
+            captureToolInputs()
             runConversion(tool)
         }
         btn.isEnabled = !converting
@@ -752,9 +826,9 @@ class MainActivity : Activity() {
         settingRow("Idioma", "Español") {
             toast("Por ahora solo español. Más idiomas en próximas versiones.")
         }
-        settingRow("Acerca de", "TodoConvierte 1.1.1 · conversiones offline, sin registro ni anuncios") {
+        settingRow("Acerca de", "TodoConvierte 1.2.0 · conversiones offline, sin registro ni anuncios") {
             AlertDialog.Builder(this)
-                .setTitle("TodoConvierte 1.1.1")
+                .setTitle("TodoConvierte 1.2.0")
                 .setMessage("Convertidor de archivos con conversiones 100% offline.\n\nTus archivos nunca salen del teléfono. La conexión solo se usa para buscar y descargar actualizaciones desde GitHub, si dejas los avisos activados.\n\n© 2026 Perez Systems")
                 .setPositiveButton("Cerrar", null)
                 .show()
@@ -928,6 +1002,8 @@ class MainActivity : Activity() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = tool.mime
+            if (tool.id == "trim") putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "video/*"))
+            if (tool.id == "whatsapp") putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
             if (tool.multiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -949,6 +1025,31 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == reqScan) {
+            if (resultCode == RESULT_OK) handleScanResult(data)
+            return
+        }
+        if (requestCode == reqCamera) {
+            val uri = pendingCameraUri
+            pendingCameraUri = null
+            if (resultCode == RESULT_OK && uri != null) {
+                val tool = tools.first { it.id == "scan" }
+                currentTool = tool
+                picked = pickedFromUris(listOf(uri))
+                converting = true
+                showTool(tool)
+                Thread {
+                    try {
+                        val out = imagesToPdf(picked)
+                        addHistory(tool, picked.sumOf { it.size }, listOf(out))
+                        runOnUiThread { converting = false; showTool(tool, result = listOf(out)) }
+                    } catch (e: Exception) {
+                        runOnUiThread { converting = false; showTool(tool, error = e.message ?: "error desconocido") }
+                    }
+                }.start()
+            }
+            return
+        }
         if (resultCode != RESULT_OK || data == null) return
         if (requestCode == reqFolder) {
             val uri = data.data ?: return
@@ -974,19 +1075,7 @@ class MainActivity : Activity() {
             data.data?.let { uris.add(it) }
         }
         if (uris.isEmpty()) return
-        picked = uris.map { uri ->
-            var name = "archivo"
-            var size = 0L
-            contentResolver.query(uri, null, null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    val si = c.getColumnIndex(OpenableColumns.SIZE)
-                    if (ni >= 0) name = c.getString(ni) ?: name
-                    if (si >= 0 && !c.isNull(si)) size = c.getLong(si)
-                }
-            }
-            PickedFile(uri, name, size)
-        }
+        picked = pickedFromUris(uris)
         // Detectar formato de origen para el selector De → A
         val ext = picked.first().name.substringAfterLast('.', "").uppercase(Locale.US)
         if (ext in listOf("JPG", "JPEG", "PNG", "WEBP", "HEIC", "PDF", "MP3", "GIF", "MP4")) {
@@ -1027,7 +1116,7 @@ class MainActivity : Activity() {
         if (tool == null) {
             AlertDialog.Builder(this)
                 .setTitle("Esa conversión no va así")
-                .setMessage("De ${fromFormat} a ${toFormat} no está en la v1. Prueba con las herramientas rápidas de abajo.")
+                .setMessage("De ${fromFormat} a ${toFormat} no está disponible así. Prueba con las herramientas rápidas de abajo.")
                 .setPositiveButton("Entendido", null)
                 .show()
             return
@@ -1080,6 +1169,14 @@ class MainActivity : Activity() {
             "videozip" -> listOf(compressVideo(inputs[0], option))
             "audiomp3", "videomp3" -> listOf(toMp3(inputs[0], option))
             "videogif" -> listOf(videoToGif(inputs[0], option))
+            "batch" -> batchConvert(inputs, option.lowercase(Locale.US))
+            "crop" -> listOf(cropRotate(inputs[0], option))
+            "bgremove" -> listOf(removeBackground(inputs[0]))
+            "ocr" -> listOf(ocrImage(inputs[0]))
+            "signpdf" -> listOf(signPdf(inputs[0], option))
+            "photosgif" -> listOf(photosToGif(inputs, option))
+            "trim" -> listOf(trimMedia(inputs[0]))
+            "whatsapp" -> listOf(compressForWhatsApp(inputs[0]))
             else -> throw IllegalStateException("Herramienta desconocida")
         }
     }
@@ -1153,6 +1250,15 @@ class MainActivity : Activity() {
         "pdf" -> "application/pdf"
         "mp3" -> "audio/mpeg"
         "mp4" -> "video/mp4"
+        "mov" -> "video/quicktime"
+        "mkv" -> "video/x-matroska"
+        "webm" -> "video/webm"
+        "m4a" -> "audio/mp4"
+        "wav" -> "audio/wav"
+        "aac" -> "audio/aac"
+        "ogg" -> "audio/ogg"
+        "flac" -> "audio/flac"
+        "txt" -> "text/plain"
         else -> "application/octet-stream"
     }
 
@@ -1443,6 +1549,680 @@ class MainActivity : Activity() {
                     "-movflags +faststart ${q(out.absolutePath)}",
                 file, "Comprimiendo video…"
             )
+        }
+        if (!out.exists() || out.length() == 0L) throw IllegalStateException("No se generó el video")
+        updateProgress(95, "Guardando…")
+        return saveOutput(out, name, "video/mp4")
+    }
+
+    // --------------------- Extras 1.2.0: UI por herramienta ------------------
+
+    private fun pickedFromUris(uris: List<Uri>): List<PickedFile> = uris.map { uri ->
+        var name = "archivo"
+        var size = 0L
+        try {
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val si = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (ni >= 0) name = c.getString(ni) ?: name
+                    if (si >= 0 && !c.isNull(si)) size = c.getLong(si)
+                }
+            }
+        } catch (e: Exception) { /* nombre genérico */ }
+        if (name == "archivo") {
+            val ext = android.webkit.MimeTypeMap.getSingleton()
+                .getExtensionFromMimeType(contentResolver.getType(uri) ?: "")
+            if (!ext.isNullOrBlank()) name = "archivo.$ext"
+        }
+        PickedFile(uri, name, size)
+    }
+
+    /** Recibe archivos compartidos desde Galería, WhatsApp, etc. */
+    private fun handleShareIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        val uris = mutableListOf<Uri>()
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                if (uri != null) uris.add(uri)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                @Suppress("DEPRECATION")
+                val list = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                if (list != null) uris.addAll(list)
+            }
+            else -> return false
+        }
+        if (uris.isEmpty()) return false
+        val files = pickedFromUris(uris)
+        val type = contentResolver.getType(uris[0]) ?: intent.type ?: ""
+        val toolId = when {
+            type.startsWith("image/") && files.size > 1 -> "batch"
+            type.startsWith("image/") -> "img"
+            type == "application/pdf" -> "pdfimg"
+            type.startsWith("video/") -> "whatsapp"
+            type.startsWith("audio/") -> "audiomp3"
+            else -> "img"
+        }
+        val tool = tools.first { it.id == toolId }
+        currentTool = tool
+        picked = files
+        selectedOption = tool.options.firstOrNull() ?: ""
+        tab = "inicio"
+        showTool(tool)
+        toast("Archivo recibido. Elige qué hacer y toca Convertir.")
+        return true
+    }
+
+    private fun numberField(tag: String, hint: String, value: String): EditText {
+        val e = EditText(this)
+        e.tag = tag
+        e.hint = hint
+        e.setText(value)
+        e.inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+            android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        e.setTextColor(ink)
+        e.setHintTextColor(muted)
+        e.background = rounded(surface, border)
+        e.setPadding(dp(14), dp(12), dp(14), dp(12))
+        return e
+    }
+
+    private fun captureToolInputs() {
+        content.findViewWithTag<EditText>("trimStart")?.let { trimStart = it.text.toString() }
+        content.findViewWithTag<EditText>("trimEnd")?.let { trimEnd = it.text.toString() }
+        content.findViewWithTag<EditText>("signPageNum")?.let { signPageNum = it.text.toString() }
+    }
+
+    private fun addToolExtras(col: LinearLayout, tool: Tool) {
+        when (tool.id) {
+            "crop" -> {
+                if (picked.isNotEmpty()) {
+                    try {
+                        val bmp = decodeBitmap(picked[0], 900)
+                        val iv = ImageView(this)
+                        iv.setImageBitmap(bmp)
+                        iv.rotation = rotateDeg.toFloat()
+                        iv.adjustViewBounds = true
+                        iv.background = rounded(surface, border)
+                        col.addView(iv, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(260), bottom = 14))
+                    } catch (e: Exception) { /* sin vista previa */ }
+                }
+                col.addView(text("Girar", 15f, ink, true),
+                    lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 10))
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                for (deg in listOf(0, 90, 180, 270)) {
+                    row.addView(chip("$deg°", rotateDeg == deg) {
+                        rotateDeg = deg
+                        showTool(tool)
+                    }, lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, right = 10))
+                }
+                col.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 22))
+            }
+            "signpdf" -> {
+                col.addView(text("Dibuja tu firma con el dedo", 15f, ink, true),
+                    lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 10))
+                val pad = SignatureView()
+                pad.background = rounded(Color.WHITE, border)
+                col.addView(pad, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(180), bottom = 10))
+                col.addView(ghostButton("Borrar firma") {
+                    signStrokes.clear()
+                    showTool(tool)
+                }, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(48), bottom = 18))
+                col.addView(text("Página donde va la firma", 15f, ink, true),
+                    lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 10))
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                for (mode in listOf("Primera", "Última", "Número")) {
+                    row.addView(chip(mode, signPageMode == mode) {
+                        captureToolInputs()
+                        signPageMode = mode
+                        showTool(tool)
+                    }, lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, right = 10))
+                }
+                col.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 12))
+                if (signPageMode == "Número") {
+                    col.addView(numberField("signPageNum", "Número de página (ej. 2)", signPageNum),
+                        lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 22))
+                }
+            }
+            "trim" -> {
+                if (picked.isNotEmpty()) {
+                    val r = MediaMetadataRetriever()
+                    val dur = try {
+                        r.setDataSource(this, picked[0].uri)
+                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    } catch (e: Exception) { 0L } finally {
+                        try { r.release() } catch (e: Exception) { }
+                    }
+                    if (dur > 0) {
+                        col.addView(text("Duración total: ${dur / 1000} segundos", 14f, muted),
+                            lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 12))
+                    }
+                }
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.addView(numberField("trimStart", "Inicio (seg.)", trimStart),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                val endField = numberField("trimEnd", "Fin (seg.)", trimEnd)
+                val endLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                endLp.leftMargin = dp(12)
+                row.addView(endField, endLp)
+                col.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 22))
+            }
+            "scan" -> {
+                col.addView(text(
+                    "Se abre el escáner de documentos: apunta al papel, recorta los bordes y guarda el PDF en Descargas/TodoConvierte. La primera vez, Google Play puede descargar el módulo de escaneo.",
+                    14f, muted
+                ), lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 22))
+            }
+            "bgremove" -> {
+                col.addView(text(
+                    "Quita el fondo en el propio teléfono y guarda un PNG transparente. La primera vez, Google Play puede descargar el modelo; después funciona sin internet.",
+                    14f, muted
+                ), lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 22))
+            }
+            "whatsapp" -> {
+                col.addView(text(
+                    "Un toque: foto a máx. 1600 px o video a máx. 720p, listos para enviar por WhatsApp sin que pesen tanto.",
+                    14f, muted
+                ), lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, bottom = 22))
+            }
+        }
+    }
+
+    /** Lienzo de firma: guarda los trazos en la actividad para no perderlos. */
+    inner class SignatureView : View(this@MainActivity) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#16233F")
+            strokeWidth = dp(4).toFloat()
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    signStrokes.add(mutableListOf(event.x to event.y))
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    signStrokes.lastOrNull()?.add(event.x to event.y)
+                    invalidate()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            return true
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            for (stroke in signStrokes) {
+                if (stroke.size == 1) {
+                    canvas.drawPoint(stroke[0].first, stroke[0].second, paint)
+                    continue
+                }
+                val path = Path()
+                path.moveTo(stroke[0].first, stroke[0].second)
+                for (i in 1 until stroke.size) path.lineTo(stroke[i].first, stroke[i].second)
+                canvas.drawPath(path, paint)
+            }
+        }
+    }
+
+    private fun signatureBitmap(): Bitmap {
+        if (signStrokes.isEmpty() || signStrokes.all { it.isEmpty() }) {
+            throw IllegalStateException("Dibuja tu firma primero")
+        }
+        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE
+        var maxX = 0f; var maxY = 0f
+        for (stroke in signStrokes) for ((x, y) in stroke) {
+            minX = min(minX, x); minY = min(minY, y)
+            maxX = max(maxX, x); maxY = max(maxY, y)
+        }
+        val w = max(1f, maxX - minX)
+        val h = max(1f, maxY - minY)
+        val scale = 800f / w
+        val bmp = Bitmap.createBitmap(800, max(1, (h * scale).roundToInt()), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#16233F")
+            strokeWidth = max(3f, dp(4) * scale)
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        for (stroke in signStrokes) {
+            val path = Path()
+            stroke.forEachIndexed { i, (x, y) ->
+                val px = (x - minX) * scale
+                val py = (y - minY) * scale
+                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+            canvas.drawPath(path, paint)
+        }
+        return bmp
+    }
+
+    // --------------------- Extras 1.2.0: conversiones ------------------------
+
+    private fun batchConvert(inputs: List<PickedFile>, ext: String): List<OutputFile> {
+        if (inputs.isEmpty()) throw IllegalStateException("Elige al menos una imagen")
+        val outputs = mutableListOf<OutputFile>()
+        inputs.forEachIndexed { index, input ->
+            updateProgress(5 + index * 90 / inputs.size, "Imagen ${index + 1} de ${inputs.size}: ${input.name}")
+            val bmp = decodeBitmap(input)
+            val name = "${baseName(input.name)}.$ext"
+            val out = tempOut(name)
+            writeBitmap(bmp, ext, 92, out)
+            outputs.add(saveOutput(out, name, mimeFor(ext)))
+        }
+        updateProgress(100, "Listo: ${outputs.size} imágenes convertidas")
+        return outputs
+    }
+
+    private fun cropRotate(input: PickedFile, ratio: String): OutputFile {
+        updateProgress(30, "Recortando foto…")
+        var bmp = decodeBitmap(input)
+        if (rotateDeg != 0) {
+            val matrix = Matrix().apply { postRotate(rotateDeg.toFloat()) }
+            bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
+        }
+        val target = when (ratio) {
+            "1:1" -> 1f
+            "4:3" -> 4f / 3f
+            "16:9" -> 16f / 9f
+            else -> 0f // Libre: se queda completa, centrada
+        }
+        if (target > 0f) {
+            val current = bmp.width.toFloat() / bmp.height
+            val cw: Int
+            val ch: Int
+            if (current > target) {
+                ch = bmp.height
+                cw = (ch * target).roundToInt()
+            } else {
+                cw = bmp.width
+                ch = (cw / target).roundToInt()
+            }
+            bmp = Bitmap.createBitmap(bmp, (bmp.width - cw) / 2, (bmp.height - ch) / 2, cw, ch)
+        }
+        val ext = if (input.name.lowercase(Locale.US).endsWith(".png")) "png" else "jpg"
+        val name = "${baseName(input.name)}_recortada.$ext"
+        val out = tempOut(name)
+        writeBitmap(bmp, ext, 92, out)
+        updateProgress(90, "Guardando…")
+        return saveOutput(out, name, mimeFor(ext))
+    }
+
+    private fun removeBackground(input: PickedFile): OutputFile {
+        updateProgress(20, "Quitando el fondo…")
+        val bmp = decodeBitmap(input, 2048)
+        var result: Bitmap? = null
+        try {
+            val options = SubjectSegmenterOptions.Builder()
+                .enableForegroundBitmap()
+                .build()
+            val segmenter = SubjectSegmentation.getClient(options)
+            val latch = CountDownLatch(1)
+            var failure: String? = null
+            segmenter.process(InputImage.fromBitmap(bmp, 0))
+                .addOnSuccessListener { res ->
+                    result = res.foregroundBitmap
+                    latch.countDown()
+                }
+                .addOnFailureListener { e ->
+                    failure = e.message
+                    latch.countDown()
+                }
+            latch.await()
+            segmenter.close()
+            if (result == null && failure != null) throw IllegalStateException(failure)
+        } catch (e: Exception) {
+            result = null // cae al recorte por color de fondo
+        }
+        val finalBmp = result ?: floodFillRemoveBackground(bmp)
+        val name = "${baseName(input.name)}_sin_fondo.png"
+        val out = tempOut(name)
+        writeBitmap(finalBmp, "png", 100, out)
+        updateProgress(90, "Guardando…")
+        return saveOutput(out, name, "image/png")
+    }
+
+    /** Respaldo sin ML Kit: borra el color de fondo desde los bordes. */
+    private fun floodFillRemoveBackground(src: Bitmap): Bitmap {
+        val maxDim = 1600
+        val scale = min(1f, maxDim.toFloat() / max(src.width, src.height))
+        val bmp = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                src, (src.width * scale).roundToInt(), (src.height * scale).roundToInt(), true
+            )
+        } else src
+        val w = bmp.width
+        val h = bmp.height
+        val pixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        // Color de fondo promedio de las 4 esquinas.
+        val corners = listOf(pixels[0], pixels[w - 1], pixels[(h - 1) * w], pixels[h * w - 1])
+        val refR = corners.sumOf { Color.red(it) } / 4
+        val refG = corners.sumOf { Color.green(it) } / 4
+        val refB = corners.sumOf { Color.blue(it) } / 4
+        fun similar(c: Int): Boolean {
+            val dr = Color.red(c) - refR
+            val dg = Color.green(c) - refG
+            val db = Color.blue(c) - refB
+            return dr * dr + dg * dg + db * db < 45 * 45
+        }
+        val visited = BooleanArray(w * h)
+        val queue = ArrayDeque<Int>()
+        fun seed(i: Int) {
+            if (!visited[i] && similar(pixels[i])) {
+                visited[i] = true
+                queue.add(i)
+            }
+        }
+        for (x in 0 until w) { seed(x); seed((h - 1) * w + x) }
+        for (y in 0 until h) { seed(y * w); seed(y * w + w - 1) }
+        while (queue.isNotEmpty()) {
+            val i = queue.removeFirst()
+            val x = i % w
+            val y = i / w
+            if (x > 0) seed(i - 1)
+            if (x < w - 1) seed(i + 1)
+            if (y > 0) seed(i - w)
+            if (y < h - 1) seed(i + w)
+        }
+        for (i in pixels.indices) if (visited[i]) pixels[i] = Color.TRANSPARENT
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    private fun ocrImage(input: PickedFile): OutputFile {
+        updateProgress(30, "Leyendo el texto…")
+        val bmp = decodeBitmap(input, 3000)
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val latch = CountDownLatch(1)
+        var text = ""
+        var failure: String? = null
+        recognizer.process(InputImage.fromBitmap(bmp, 0))
+            .addOnSuccessListener { res ->
+                text = res.text
+                latch.countDown()
+            }
+            .addOnFailureListener { e ->
+                failure = e.message
+                latch.countDown()
+            }
+        latch.await()
+        recognizer.close()
+        failure?.let { throw IllegalStateException("OCR no pudo: $it") }
+        if (text.isBlank()) throw IllegalStateException("No se encontró texto en la foto")
+        lastOcrText = text
+        val name = "${baseName(input.name)}_texto.txt"
+        val out = tempOut(name)
+        out.writeText(text)
+        updateProgress(90, "Guardando…")
+        return saveOutput(out, name, "text/plain")
+    }
+
+    // --------------------------- Escáner de documentos -----------------------
+
+    private fun launchScanner() {
+        try {
+            val options = GmsDocumentScannerOptions.Builder()
+                .setGalleryImportAllowed(true)
+                .setPageLimit(20)
+                .setResultFormats(
+                    GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
+                    GmsDocumentScannerOptions.RESULT_FORMAT_PDF
+                )
+                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                .build()
+            GmsDocumentScanning.getClient(options)
+                .getStartScanIntent(this)
+                .addOnSuccessListener { intentSender ->
+                    startIntentSenderForResult(intentSender, reqScan, null, 0, 0, 0)
+                }
+                .addOnFailureListener { launchCameraFallback() }
+        } catch (e: Exception) {
+            launchCameraFallback()
+        }
+    }
+
+    private fun launchCameraFallback() {
+        try {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "escaneo_${System.currentTimeMillis()}.jpg")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                if (Build.VERSION.SDK_INT >= 29) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TodoConvierte")
+                }
+            }
+            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Sin destino para la foto")
+            pendingCameraUri = uri
+            val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivityForResult(intent, reqCamera)
+        } catch (e: Exception) {
+            toast("No se pudo abrir el escáner ni la cámara: ${e.message}")
+        }
+    }
+
+    private fun handleScanResult(data: Intent?) {
+        val tool = tools.first { it.id == "scan" }
+        currentTool = tool
+        try {
+            val result = GmsDocumentScanningResult.fromActivityResultIntent(data)
+            val pdfUri = result?.pdf?.uri
+                ?: throw IllegalStateException("El escáner no devolvió el PDF")
+            converting = true
+            showTool(tool)
+            Thread {
+                try {
+                    val name = "Escaneo_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.pdf"
+                    val out = tempOut(name)
+                    contentResolver.openInputStream(pdfUri)?.use { inp ->
+                        FileOutputStream(out).use { inp.copyTo(it) }
+                    } ?: throw IllegalStateException("No se pudo leer el escaneo")
+                    val saved = saveOutput(out, name, "application/pdf")
+                    addHistory(tool, 0, listOf(saved))
+                    runOnUiThread { converting = false; showTool(tool, result = listOf(saved)) }
+                } catch (e: Exception) {
+                    runOnUiThread { converting = false; showTool(tool, error = e.message ?: "error desconocido") }
+                }
+            }.start()
+        } catch (e: Exception) {
+            showTool(tool, error = e.message ?: "error desconocido")
+        }
+    }
+
+    // -------------------------------- Firmar PDF -----------------------------
+
+    private fun signPdf(input: PickedFile, position: String): OutputFile {
+        updateProgress(30, "Firmando PDF…")
+        val signature = signatureBitmap()
+        val file = copyToCache(input)
+        val doc = PDDocument.load(file)
+        try {
+            val pageIndex = when (signPageMode) {
+                "Primera" -> 0
+                "Número" -> {
+                    val n = signPageNum.trim().toIntOrNull()
+                        ?: throw IllegalStateException("Escribe el número de página")
+                    if (n < 1 || n > doc.numberOfPages) {
+                        throw IllegalStateException("El PDF tiene ${doc.numberOfPages} páginas")
+                    }
+                    n - 1
+                }
+                else -> doc.numberOfPages - 1
+            }
+            val page = doc.getPage(pageIndex)
+            val image = LosslessFactory.createFromImage(doc, signature)
+            val pageW = page.mediaBox.width
+            val sigW = 170f
+            val sigH = sigW * signature.height / signature.width
+            val margin = 36f
+            val x = when (position) {
+                "Abajo izquierda" -> margin
+                "Abajo centro" -> (pageW - sigW) / 2
+                else -> pageW - margin - sigW
+            }
+            val y = margin
+            PDPageContentStream(
+                doc, page, PDPageContentStream.AppendMode.APPEND, true, true
+            ).use { stream ->
+                stream.drawImage(image, x, y, sigW, sigH)
+            }
+            val name = "${baseName(input.name)}_firmado.pdf"
+            val out = tempOut(name)
+            doc.save(out)
+            updateProgress(90, "Guardando…")
+            return saveOutput(out, name, "application/pdf")
+        } finally {
+            doc.close()
+        }
+    }
+
+    // ------------------------------ GIF desde fotos --------------------------
+
+    private fun photosToGif(inputs: List<PickedFile>, perPhoto: String): OutputFile {
+        if (inputs.size < 2) throw IllegalStateException("Elige al menos 2 fotos")
+        val dir = File(cacheDir, "gifframes").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        inputs.forEachIndexed { index, input ->
+            updateProgress(5 + index * 45 / inputs.size, "Foto ${index + 1} de ${inputs.size}…")
+            var bmp = decodeBitmap(input, 1280)
+            if (bmp.width > 640) {
+                bmp = Bitmap.createScaledBitmap(
+                    bmp, 640, max(1, bmp.height * 640 / bmp.width), true
+                )
+            }
+            val frame = File(dir, String.format(Locale.US, "frame%03d.jpg", index))
+            writeBitmap(bmp, "jpg", 88, frame)
+        }
+        val fps = when (perPhoto) {
+            "0,5 s" -> "2"
+            "2 s" -> "0.5"
+            else -> "1"
+        }
+        val name = "TodoConvierte_${inputs.size}_fotos.gif"
+        val out = tempOut(name)
+        if (out.exists()) out.delete()
+        runFfmpeg(
+            "-y -framerate $fps -i ${q(File(dir, "frame%03d.jpg").absolutePath)} " +
+                "-vf \"scale=640:-2:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse\" " +
+                "-loop 0 ${q(out.absolutePath)}",
+            File(dir, "frame000.jpg"), "Creando GIF…"
+        )
+        if (!out.exists() || out.length() == 0L) throw IllegalStateException("No se generó el GIF")
+        updateProgress(95, "Guardando…")
+        return saveOutput(out, name, "image/gif")
+    }
+
+    // --------------------------- Recortar audio/video ------------------------
+
+    private fun trimMedia(input: PickedFile): OutputFile {
+        val start = trimStart.trim().replace(',', '.').toDoubleOrNull()
+            ?: throw IllegalStateException("Escribe el segundo de inicio")
+        val end = trimEnd.trim().replace(',', '.').toDoubleOrNull()
+            ?: throw IllegalStateException("Escribe el segundo de fin")
+        if (start < 0 || end <= start) {
+            throw IllegalStateException("El fin debe ser mayor que el inicio")
+        }
+        val file = copyToCache(input)
+        val ext = input.name.substringAfterLast('.', "mp4").lowercase(Locale.US)
+        val isAudio = ext in listOf("mp3", "m4a", "aac", "wav", "ogg", "flac")
+        val name = "${baseName(input.name)}_recortado.$ext"
+        val out = tempOut(name)
+        if (out.exists()) out.delete()
+        try {
+            // Copia directa: rápido y sin perder calidad.
+            runFfmpeg(
+                "-y -ss $start -i ${q(file.absolutePath)} -t ${end - start} -c copy ${q(out.absolutePath)}",
+                file, "Recortando…"
+            )
+        } catch (e: Exception) {
+            if (out.exists()) out.delete()
+            val codec = if (isAudio) {
+                when (ext) {
+                    "mp3" -> "-codec:a libmp3lame -b:a 192k"
+                    "wav" -> "-codec:a pcm_s16le"
+                    "flac" -> "-codec:a flac"
+                    else -> "-codec:a aac -b:a 160k"
+                }
+            } else {
+                "-codec:v mpeg4 -q:v 4 -codec:a aac -b:a 160k"
+            }
+            runFfmpeg(
+                "-y -ss $start -i ${q(file.absolutePath)} -t ${end - start} $codec ${q(out.absolutePath)}",
+                file, "Recortando…"
+            )
+        }
+        if (!out.exists() || out.length() == 0L) throw IllegalStateException("No se generó el recorte")
+        updateProgress(95, "Guardando…")
+        return saveOutput(out, name, mimeFor(ext))
+    }
+
+    // -------------------------- Comprimir para WhatsApp ----------------------
+
+    private fun compressForWhatsApp(input: PickedFile): OutputFile {
+        val type = contentResolver.getType(input.uri) ?: ""
+        val nameLower = input.name.lowercase(Locale.US)
+        val isVideo = type.startsWith("video/") ||
+            listOf(".mp4", ".mov", ".mkv", ".webm", ".avi", ".3gp").any { nameLower.endsWith(it) }
+        if (!isVideo) {
+            updateProgress(30, "Preparando foto para WhatsApp…")
+            var bmp = decodeBitmap(input, 1600)
+            val scale = min(1f, 1600f / max(bmp.width, bmp.height))
+            if (scale < 1f) {
+                bmp = Bitmap.createScaledBitmap(
+                    bmp, (bmp.width * scale).roundToInt(), (bmp.height * scale).roundToInt(), true
+                )
+            }
+            val name = "${baseName(input.name)}_whatsapp.jpg"
+            val out = tempOut(name)
+            writeBitmap(bmp, "jpg", 80, out)
+            updateProgress(90, "Guardando…")
+            return saveOutput(out, name, "image/jpeg")
+        }
+        val file = copyToCache(input)
+        val name = "${baseName(input.name)}_whatsapp.mp4"
+        val out = tempOut(name)
+        if (out.exists()) out.delete()
+        val vf = "scale=-2:'min(720,ih)'"
+        try {
+            runFfmpeg(
+                "-y -i ${q(file.absolutePath)} -vf \"$vf\" -codec:v libx264 -crf 28 -preset veryfast " +
+                    "-codec:a aac -b:a 96k -movflags +faststart ${q(out.absolutePath)}",
+                file, "Preparando video para WhatsApp…"
+            )
+        } catch (e: Exception) {
+            if (out.exists()) out.delete()
+            try {
+                runFfmpeg(
+                    "-y -i ${q(file.absolutePath)} -vf \"$vf\" -codec:v h264_mediacodec -b:v 1500k " +
+                        "-codec:a aac -b:a 96k -movflags +faststart ${q(out.absolutePath)}",
+                    file, "Preparando video para WhatsApp…"
+                )
+            } catch (e2: Exception) {
+                if (out.exists()) out.delete()
+                runFfmpeg(
+                    "-y -i ${q(file.absolutePath)} -vf \"$vf\" -codec:v mpeg4 -q:v 6 " +
+                        "-codec:a aac -b:a 96k -movflags +faststart ${q(out.absolutePath)}",
+                    file, "Preparando video para WhatsApp…"
+                )
+            }
         }
         if (!out.exists() || out.length() == 0L) throw IllegalStateException("No se generó el video")
         updateProgress(95, "Guardando…")

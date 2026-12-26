@@ -8,12 +8,20 @@ versión nueva, mostrarte las novedades y actualizarse dentro de la app. La
 conexión se usa **solo** para consultar y descargar la actualización desde
 GitHub Releases; se puede desactivar en Ajustes.
 
-## Herramientas (v1)
+## Herramientas
 
-- Imágenes: JPG / PNG / WebP / HEIC entre sí (HEIC de entrada), Imagen a PDF
-- PDF: PDF a imagen, Unir PDF, Dividir PDF, Comprimir PDF
-- Comprimir foto y Comprimir video
-- Audio a MP3, Video a MP3, Video a GIF
+- Imágenes: JPG / PNG / WebP / HEIC entre sí (HEIC de entrada), Imagen a PDF,
+  convertir por lotes, recortar y girar foto, quitar fondo (PNG transparente),
+  foto a texto (OCR offline)
+- PDF: PDF a imagen, Unir PDF, Dividir PDF, Comprimir PDF,
+  escanear documento a PDF con la cámara, firmar PDF
+- Comprimir foto, Comprimir video y Comprimir para WhatsApp
+- Audio a MP3, Video a MP3, Video a GIF, GIF desde fotos, recortar audio/video
+- Compartir a TodoConvierte desde Galería, WhatsApp, etc.
+
+Nota: quitar fondo y el escáner usan ML Kit vía Google Play Services: el
+modelo se descarga la primera vez y después funciona sin internet. El OCR
+lleva el modelo incluido en la app.
 
 ## Compilar
 
@@ -21,11 +29,12 @@ El APK se compila con GitHub Actions (`.github/workflows/build.yml`) en cada pus
 `main` y se publica como Release en tags `v*`. El logo viaja en
 `assets/logo.png.b64` y el workflow lo decodifica antes de compilar.
 
-- Paquete: `com.todoconvierte.app` · versión 1.1.1 (4)
+- Paquete: `com.todoconvierte.app` · versión 1.2.0 (5)
 - minSdk 28 (decodificación HEIC nativa) · targetSdk 35 · arm64-v8a
 - Kotlin; INTERNET solo para actualizaciones desde GitHub (conversiones offline)
 
 ## Licencias de terceros
 
 - PdfBox-Android (Apache-2.0)
+- ML Kit (Google): OCR, segmentación de sujeto y escáner de documentos
 - FFmpegKit mantenido / FFmpeg (LGPL)
