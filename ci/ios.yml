@@ -69,6 +69,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/ios-v')
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: true
+          make_latest: false
           files: dist/TodoConvierte-1.2.0.ipa
           body: |
             TodoConvierte 1.2.0 para iPhone (IPA sin firmar).
