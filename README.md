@@ -16,7 +16,7 @@ El APK se compila con GitHub Actions (`.github/workflows/build.yml`) en cada pus
 `main` y se publica como Release en tags `v*`. El logo viaja en
 `assets/logo.png.b64` y el workflow lo decodifica antes de compilar.
 
-- Paquete: `com.todoconvierte.app` · versión 1.0.0 (1)
+- Paquete: `com.todoconvierte.app` · versión 1.0.1 (2)
 - minSdk 28 (decodificación HEIC nativa) · targetSdk 35 · arm64-v8a
 - Kotlin, sin permiso INTERNET
 

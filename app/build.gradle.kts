@@ -12,8 +12,8 @@ android {
         // minSdk 28: decodificación HEIC/HEIF nativa (Android 9+) y MediaCodec moderno.
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
         ndk {
             // APK de prueba para arm64 (S25+ y la gran mayoría de teléfonos actuales).
             abiFilters += "arm64-v8a"

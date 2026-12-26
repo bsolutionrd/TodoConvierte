@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Zona segura del adaptive icon: el logo va con 20% de inset por lado
+     sobre el fondo azul marino exacto del logo, para que la máscara
+     circular/squircle del launcher no corte archivos ni flechas. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/logo"
+    android:insetLeft="20%"
+    android:insetTop="20%"
+    android:insetRight="20%"
+    android:insetBottom="20%" />

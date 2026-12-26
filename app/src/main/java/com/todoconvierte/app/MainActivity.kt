@@ -26,6 +26,7 @@ import android.provider.OpenableColumns
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
@@ -55,7 +56,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------
-// TodoConvierte 1.0.0 — convertidor de archivos 100% offline.
+// TodoConvierte 1.0.1 — convertidor de archivos 100% offline.
 // Diseño aprobado (vista previa 2): blanco limpio, azul índigo, convertidor
 // primero, plano, radio 8dp, sin degradados ni brillo.
 // ---------------------------------------------------------------------------
@@ -225,7 +226,24 @@ class MainActivity : Activity() {
         bottomBar.setBackgroundColor(bg)
         bottomBar.setPadding(dp(8), dp(6), dp(8), dp(10))
         root.addView(bottomBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // targetSdk 35 dibuja edge-to-edge: sin esto el encabezado choca con
+        // la barra de estado. El padding de insets en la raíz protege todas
+        // las pantallas arriba y la barra inferior abajo.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                v.setPadding(
+                    insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom
+                )
+            }
+            insets
+        }
         setContentView(root)
+        root.requestApplyInsets()
         refreshBottomBar()
     }
 
@@ -690,9 +708,9 @@ class MainActivity : Activity() {
         settingRow("Idioma", "Español") {
             toast("Por ahora solo español. Más idiomas en próximas versiones.")
         }
-        settingRow("Acerca de", "TodoConvierte 1.0.0 · 100% offline, sin registro ni anuncios") {
+        settingRow("Acerca de", "TodoConvierte 1.0.1 · 100% offline, sin registro ni anuncios") {
             AlertDialog.Builder(this)
-                .setTitle("TodoConvierte 1.0.0")
+                .setTitle("TodoConvierte 1.0.1")
                 .setMessage("Convertidor de archivos 100% offline.\n\nTus archivos nunca salen del teléfono: la app no tiene permiso de internet.\n\n© 2026 Perez Systems")
                 .setPositiveButton("Cerrar", null)
                 .show()
