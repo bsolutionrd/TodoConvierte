@@ -58,20 +58,20 @@ jobs:
       - name: Preparar APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/TodoConvierte-1.1.1.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/TodoConvierte-1.2.0.apk
           ls -lh dist/
 
       - name: Subir artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TodoConvierte-1.1.1
-          path: dist/TodoConvierte-1.1.1.apk
+          name: TodoConvierte-1.2.0
+          path: dist/TodoConvierte-1.2.0.apk
 
       - name: Publicar Release (solo tags v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/TodoConvierte-1.1.1.apk
+          files: dist/TodoConvierte-1.2.0.apk
           body: |
-            TodoConvierte 1.1.1 (APK release firmado, arm64).
+            TodoConvierte 1.2.0 (APK release firmado, arm64).
             Convertidor de archivos con conversiones 100% offline.
