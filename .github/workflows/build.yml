@@ -1,0 +1,64 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar plataforma Android 35
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Decodificar logo (base64 -> PNG)
+        run: |
+          mkdir -p app/src/main/res/drawable-nodpi app/src/main/res/mipmap-xxxhdpi
+          base64 -d assets/logo.png.b64 > app/src/main/res/drawable-nodpi/logo.png
+          cp app/src/main/res/drawable-nodpi/logo.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          file app/src/main/res/drawable-nodpi/logo.png
+
+      - name: Compilar APK debug
+        run: gradle assembleDebug --stacktrace
+
+      - name: Preparar APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/TodoConvierte-1.0.0-debug.apk
+          ls -lh dist/
+
+      - name: Subir artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TodoConvierte-1.0.0-debug
+          path: dist/TodoConvierte-1.0.0-debug.apk
+
+      - name: Publicar Release (solo tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/TodoConvierte-1.0.0-debug.apk
+          body: |
+            TodoConvierte 1.0.0 (APK debug de prueba, arm64).
+            Convertidor de archivos 100% offline.
