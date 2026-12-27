@@ -8,12 +8,25 @@ versión nueva, mostrarte las novedades y actualizarse dentro de la app. La
 conexión se usa **solo** para consultar y descargar la actualización desde
 GitHub Releases; se puede desactivar en Ajustes.
 
-## Descargar
+## Descargar TodoConvierte
 
-- **Android (APK):** [TodoConvierte-1.2.0.apk](https://github.com/bsolutionrd/TodoConvierte/releases/download/v1.2.0/TodoConvierte-1.2.0.apk)
-- **iPhone (IPA sin firmar, para instalar con certificado):** [TodoConvierte-1.2.0.ipa](https://github.com/bsolutionrd/TodoConvierte/releases/download/ios-v1.2.0/TodoConvierte-1.2.0.ipa)
+<p align="center">
+  <a href="https://github.com/bsolutionrd/TodoConvierte/releases/download/v1.2.0/TodoConvierte-1.2.0.apk"><img src="https://img.shields.io/badge/Descargar_para_Android-APK_1.2.0-00B36B?style=for-the-badge&logo=android&logoColor=white" alt="Descargar TodoConvierte para Android"></a>
+  <a href="https://github.com/bsolutionrd/TodoConvierte/releases/download/ios-v1.2.0/TodoConvierte-1.2.0.ipa"><img src="https://img.shields.io/badge/Descargar_para_iPhone-IPA_1.2.0-16233F?style=for-the-badge&logo=apple&logoColor=white" alt="Descargar TodoConvierte para iPhone"></a>
+</p>
 
-Todas las versiones: [Releases](https://github.com/bsolutionrd/TodoConvierte/releases)
+<p align="center">
+  <img src="https://img.shields.io/github/downloads/bsolutionrd/TodoConvierte/v1.2.0/total?style=flat-square&label=Descargas%20Android&color=00B36B" alt="Descargas Android">
+  <img src="https://img.shields.io/github/downloads/bsolutionrd/TodoConvierte/ios-v1.2.0/total?style=flat-square&label=Descargas%20iPhone&color=16233F" alt="Descargas iPhone">
+  <img src="https://img.shields.io/github/downloads/bsolutionrd/TodoConvierte/total?style=flat-square&label=Descargas%20totales&color=3556D4" alt="Descargas totales">
+</p>
+
+| Plataforma | Versión | Descarga | Notas |
+|---|---|---|---|
+| Android | 1.2.0 | [TodoConvierte-1.2.0.apk](https://github.com/bsolutionrd/TodoConvierte/releases/download/v1.2.0/TodoConvierte-1.2.0.apk) | APK firmado, se actualiza dentro de la app |
+| iPhone | 1.2.0 | [TodoConvierte-1.2.0.ipa](https://github.com/bsolutionrd/TodoConvierte/releases/download/ios-v1.2.0/TodoConvierte-1.2.0.ipa) | IPA sin firmar, para instalar con certificado (AltStore / Sideloadly) |
+
+Web oficial: [todoconvierte.perezsystems.com](https://todoconvierte.perezsystems.com) · Todas las versiones: [Releases](https://github.com/bsolutionrd/TodoConvierte/releases)
 
 ## Herramientas
 
