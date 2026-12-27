@@ -1,12 +1,19 @@
 # TodoConvierte
 
-Convertidor de archivos Android con **conversiones 100% offline**: tus archivos
+Convertidor de archivos para Android e iPhone con **conversiones 100% offline**: tus archivos
 no salen del teléfono. Sin registro y sin anuncios.
 
 Desde la 1.1.0 la app puede avisarte con una notificación cuando haya una
 versión nueva, mostrarte las novedades y actualizarse dentro de la app. La
 conexión se usa **solo** para consultar y descargar la actualización desde
 GitHub Releases; se puede desactivar en Ajustes.
+
+## Descargar
+
+- **Android (APK):** [TodoConvierte-1.2.0.apk](https://github.com/bsolutionrd/TodoConvierte/releases/download/v1.2.0/TodoConvierte-1.2.0.apk)
+- **iPhone (IPA sin firmar, para instalar con certificado):** [TodoConvierte-1.2.0.ipa](https://github.com/bsolutionrd/TodoConvierte/releases/download/ios-v1.2.0/TodoConvierte-1.2.0.ipa)
+
+Todas las versiones: [Releases](https://github.com/bsolutionrd/TodoConvierte/releases)
 
 ## Herramientas
 
